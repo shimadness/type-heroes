@@ -48,12 +48,15 @@
 ```
 src/typing/romaji.ts   ローマ字判定エンジン（si/shi・っ・ん の複数入力パターンを並列ステートで受理）
 src/typing/words.ts    ワードDB（ジャンル×難易度）＋防御/蘇生/ユニゾン用の特殊ワード
+src/typing/kanji.ts    ワードの漢字表記（表示だけ。words.ts にワードを足したらここも。npm test が漏れを検査）
 src/game/data.ts       ★バランス定数（TUNING / DIFF_TUNING）・敵・ステージ・ロール・装備
 src/game/room.ts       ルーム操作（プレイヤー共通アクション）
 src/game/host.ts       部屋主だけが動かす進行役（敵AI・ウェーブ進行・ユニゾン判定・ランキング登録）
 src/net/store.ts       通信抽象（FirebaseStore / LocalStore）＋ fireAndForget
 src/screens/           Title / Lobby / Battle / StageClear / Result / Ranking / Tutorial
 src/ui/WordReel.tsx    タイプワードのリールUI（1枚だけ見せて Tab で回す。本編とチュートリアルで共用）
+src/ui/WordLane.tsx    「敵のそば」表示のワード置き場（矢印で打つ相手を指す）
+src/ui/displayPrefs.ts ワードの位置・表記の設定（端末ごと localStorage。RTDB には載せない）
 src/ui/TouchKeyboard.tsx スマホ用ゲーム内キーボード
 public/en/             ドット絵（Engineer Navigator から流用）
 database.rules.json    ★RTDB の DB全体ルール（TWINKLE と共用）
@@ -76,4 +79,5 @@ database.rules.json    ★RTDB の DB全体ルール（TWINKLE と共用）
 ```bash
 npm run dev     # 開発サーバー
 npm run build   # 型チェック + ビルド。コード変更後は必ず通すこと
+npm test        # ワードDB と漢字表記の突き合わせ
 ```

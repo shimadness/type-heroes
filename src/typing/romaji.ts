@@ -165,14 +165,17 @@ interface ParseState {
 export class TypingWord {
   readonly kana: string;
   readonly display: string;
+  /** 漢字表記（表示の切りかえ用。判定には使わない） */
+  readonly kanji: string | undefined;
   private tokens: Token[];
   private states: ParseState[];
   typedCount = 0; // 正しい打鍵数
   missCount = 0;
   finished = false;
 
-  constructor(display: string, kana: string) {
+  constructor(display: string, kana: string, kanji?: string) {
     this.display = display;
+    this.kanji = kanji;
     this.kana = kataToHira(kana);
     this.tokens = tokenize(kana);
     this.states = this.startStates(0, false);

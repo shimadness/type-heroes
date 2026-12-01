@@ -733,9 +733,12 @@ body {
 .typing-panel.miss-flash {
   background: rgba(127, 29, 29, 0.8);
 }
+/* こうげき／かいふく はワードの真上（中央）に置く。キー操作のヒントは右端へ逃がす */
 .mode-row {
+  position: relative;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   margin-bottom: 10px;
 }
@@ -762,9 +765,22 @@ body {
   box-shadow: 0 0 10px rgba(74, 222, 128, 0.3);
 }
 .mode-hint {
-  margin-left: auto;
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
   font-size: 11px;
   color: var(--sub);
+}
+/* 幅が足りないと中央のボタンとぶつかるので、ヒントは下の行へ */
+@media (max-width: 900px) {
+  .mode-row { flex-wrap: wrap; }
+  .mode-hint {
+    position: static;
+    transform: none;
+    flex-basis: 100%;
+    text-align: center;
+  }
 }
 /* ばーさーかーのいかりメーター（かいふくボタンの代わりに置く） */
 .fury-meter {
@@ -2027,4 +2043,187 @@ body {
   font-size: 12px;
   color: var(--sub);
   margin-bottom: 4px;
+}
+
+/* ============================================================
+   ワードの見え方の切りかえ（位置・表記）— その端末だけ
+   ============================================================ */
+.display-toggles {
+  display: flex;
+  gap: 6px;
+}
+.disp-toggle {
+  padding: 4px 8px;
+  min-width: 38px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+/* 位置: 小さな画面の絵。上の四角 = 敵、帯 = ワードの置き場 */
+.pos-pict {
+  position: relative;
+  width: 20px;
+  height: 18px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  opacity: 0.9;
+}
+.pp-enemy {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  width: 6px;
+  height: 4px;
+  margin-left: -3px;
+  background: #f87171;
+  border-radius: 1px;
+}
+.pp-word {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 3px;
+  background: #67e8f9;
+  border-radius: 1px;
+  transition: bottom 0.2s, top 0.2s;
+}
+.pos-toggle.bottom .pp-word { bottom: 1.5px; }
+.pos-toggle.enemy .pp-word { top: 7.5px; }
+.pos-toggle.enemy { border-color: #67e8f9; }
+/* 表記: あ / 漢 / 漢（上に小さく よみ） */
+.script-toggle .sc-main {
+  font-size: 16px;
+}
+.sc-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+}
+.sc-furi {
+  font-size: 7px;
+  letter-spacing: -0.5px;
+  color: var(--sub);
+  margin-bottom: 1px;
+}
+.sc-stack .sc-main { font-size: 13px; }
+.script-toggle.kanji,
+.script-toggle.furi { border-color: #67e8f9; }
+
+/* 漢字表記と よみ */
+.card-furi {
+  font-size: 12px;
+  color: var(--sub);
+  line-height: 1.2;
+  min-height: 1.2em;
+  margin-bottom: -2px;
+}
+.reel-card .card-furi {
+  font-size: 13px;
+}
+
+/* ============================================================
+   「敵のそば」表示: 敵の列のすぐ下の帯にワードのふきだし
+   ============================================================ */
+.word-lane {
+  position: relative;
+  width: 100%;
+  margin-top: 20px; /* 敵カードの下にはみ出る「こうげき!」予告と矢印が重ならない */
+}
+.word-lane.arrow-down {
+  margin-bottom: 10px;
+}
+.lane-bubble {
+  position: relative;
+  width: min(440px, 100%);
+  transition: margin-left 0.18s ease-out;
+  --lane-color: #67e8f9;
+}
+.lane-bubble.tone-weak { --lane-color: var(--gold); }
+.lane-bubble.tone-heal,
+.lane-bubble.tone-revive { --lane-color: var(--hp); }
+.lane-bubble.tone-defense { --lane-color: #ef4444; }
+.lane-bubble.tone-unison { --lane-color: var(--gold); }
+.lane-arrow {
+  position: absolute;
+  width: 0;
+  height: 0;
+  margin-left: -9px;
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  z-index: 1;
+  pointer-events: none;
+}
+.lane-arrow.up {
+  top: -9px;
+  border-bottom: 10px solid var(--lane-color);
+}
+.lane-arrow.down {
+  bottom: -9px;
+  border-top: 10px solid var(--lane-color);
+}
+.word-card.reel-card.in-lane {
+  padding: 8px 14px;
+  background: rgba(28, 23, 64, 0.94);
+}
+.lane-bubble.tone-heal .word-card.reel-card.in-lane {
+  border-color: var(--hp);
+  box-shadow: 0 0 14px rgba(74, 222, 128, 0.35);
+}
+.lane-bubble .unison-card {
+  border: 2px solid var(--gold);
+  border-radius: 14px;
+  padding: 8px 14px;
+  background: rgba(28, 23, 64, 0.94);
+}
+.word-card.in-lane .card-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.card-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+}
+.card-mode-badge.attack {
+  color: var(--attack);
+  background: rgba(255, 107, 107, 0.12);
+}
+.card-mode-badge.heal {
+  color: var(--heal);
+  background: rgba(74, 222, 128, 0.1);
+}
+/* ワードを上に出しているときの下のパネル: チップ列と「つぎ」を1行に */
+.reel.compact .reel-row {
+  align-items: center;
+}
+.reel.compact .reel-next {
+  width: auto;
+  height: 34px;
+  flex-direction: row;
+  gap: 6px;
+  padding: 0 12px;
+}
+.reel.compact .reel-next-icon {
+  font-size: 16px;
+}
+@media (max-width: 640px) {
+  .word-card.reel-card.in-lane {
+    padding: 5px 10px;
+  }
+  .word-card.in-lane .word-progress {
+    margin-top: 3px;
+  }
+  .display-toggles .disp-toggle {
+    height: 30px;
+  }
 }

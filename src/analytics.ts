@@ -58,6 +58,8 @@ export function trackGameEnd(p: {
   wave: number; // 到達ウェーブ（1始まり）
   kills: number;
   duration_sec: number;
+  word_pos: string; // ワードの位置の設定（bottom / enemy）。どちらの表示で遊ばれているかを比べる用
+  word_script: string; // ワードの表記の設定（kana / kanji / furi）
 }): void {
   window.gtag?.("event", "game_end", p);
 }

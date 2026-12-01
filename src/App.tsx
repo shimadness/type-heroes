@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Store } from "./net/store";
 import { LocalStore, fireAndForget } from "./net/store";
+import { getDisplayPrefs } from "./ui/displayPrefs";
 import { Room, allPlayers, sanitizeRoomCode } from "./game/room";
 import type { JoinProfile } from "./game/room";
 import type { TeamDifficulty } from "./game/data";
@@ -156,6 +157,8 @@ export default function App() {
       wave: m.wave + 1,
       kills: m.kills ?? 0,
       duration_sec: Math.max(0, Math.round(((m.clearedAt || Date.now()) - m.startedAt) / 1000)),
+      word_pos: getDisplayPrefs().wordPos,
+      word_script: getDisplayPrefs().wordScript,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);

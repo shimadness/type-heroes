@@ -25,7 +25,8 @@ import {
 } from "../game/data";
 import { HostBrain } from "../game/host";
 import { Room, aliveEnemies, allPlayers, isSurvival } from "../game/room";
-import { TypingWord, hiraToKata } from "../typing/romaji";
+import { TypingWord } from "../typing/romaji";
+import { kanjiFor } from "../typing/kanji";
 import {
   GENRES,
   pickDefense,
@@ -39,7 +40,9 @@ import { bgm } from "../bgm";
 import { fireAndForget } from "../net/store";
 import { alienFor, enAsset } from "../assets";
 import { TouchKeyboard, isTouchDevice } from "../ui/TouchKeyboard";
-import { WordReel, nextReelId, type ReelItem } from "../ui/WordReel";
+import { ReelCard, WordReel, WordText, nextReelId, type ReelItem } from "../ui/WordReel";
+import { WordLane, type LaneAnchor } from "../ui/WordLane";
+import { DisplayToggles, useDisplayPrefs } from "../ui/DisplayToggles";
 import { PixelIcon, Px } from "../ui/PixelIcon";
 import { centerOf, flashScreen, fx, lunge, punch, rattle } from "../ui/fx";
 import { guardReadyFeel, impactFeel, strikeFeel, unisonFeel } from "../ui/feel";
@@ -120,6 +123,8 @@ export function Battle({ session, state, onLeave }: Props) {
   const [shake, setShake] = useState(false);
   const [combo, setCombo] = useState(0);
   const [missFlash, setMissFlash] = useState(false);
+  // ワードの位置・表記（この端末だけの設定。仲間の画面には影響しない）
+  const { wordPos } = useDisplayPrefs();
 
   const genreCardsRef = useRef<GenreCard[]>([]);
   const defenseCardsRef = useRef<DefenseCard[]>([]);
@@ -177,7 +182,7 @@ export function Battle({ session, state, onLeave }: Props) {
       const candidates = GENRES.filter((g) => !excludeGenres.includes(g.id));
       const g = pickRand(candidates.length > 0 ? candidates : GENRES);
       const w = pickWord(g.id, diff);
-      return { kind: "genre", id: uid(), genre: g.id, word: new TypingWord(w.d, w.k) };
+      return { kind: "genre", id: uid(), genre: g.id, word: new TypingWord(w.d, w.k, kanjiFor(w.d, g.id)) };
     },
     [room.myId]
   );
@@ -251,7 +256,7 @@ export function Battle({ session, state, onLeave }: Props) {
             {
               kind: "defense",
               id,
-              word: new TypingWord(w.d, w.k),
+              word: new TypingWord(w.d, w.k, kanjiFor(w.d)),
               resolveAt,
               defended: false,
             },
@@ -342,7 +347,7 @@ export function Battle({ session, state, onLeave }: Props) {
   for (const [pid] of downedMates) {
     if (!reviveWordsRef.current.has(pid)) {
       const w = pickRevive();
-      reviveWordsRef.current.set(pid, new TypingWord(w.d, w.k));
+      reviveWordsRef.current.set(pid, new TypingWord(w.d, w.k, kanjiFor(w.d)));
     }
   }
   for (const pid of [...reviveWordsRef.current.keys()]) {
@@ -355,7 +360,8 @@ export function Battle({ session, state, onLeave }: Props) {
     if (!unisonWordRef.current || unisonWordRef.current.deadline !== unison.deadline) {
       unisonWordRef.current = {
         deadline: unison.deadline,
-        word: new TypingWord(unison.wordD, unison.wordK),
+        // 漢字表記は RTDB に載せず、各自の端末で引く（表記の設定は端末ごと）
+        word: new TypingWord(unison.wordD, unison.wordK, kanjiFor(unison.wordD)),
       };
       sfx.unison();
     }
@@ -501,7 +507,7 @@ export function Battle({ session, state, onLeave }: Props) {
           .catch((e) => {
             console.warn("[TYPE HEROES] 蘇生の書き込みに失敗", e);
             const w = pickRevive();
-            reviveWordsRef.current.set(card.pid, new TypingWord(w.d, w.k));
+            reviveWordsRef.current.set(card.pid, new TypingWord(w.d, w.k, kanjiFor(w.d)));
             forceUpdate();
           });
         return;
@@ -852,7 +858,7 @@ export function Battle({ session, state, onLeave }: Props) {
     const [typed, rest] = w.romajiParts();
     return (
       <>
-        <div className="card-jp">{kata ? hiraToKata(w.display) : w.display}</div>
+        <WordText word={w} kata={kata} />
         <div className="card-romaji">
           <span className="typed">{typed}</span>
           <span className="rest">{rest}</span>
@@ -860,6 +866,81 @@ export function Battle({ session, state, onLeave }: Props) {
       </>
     );
   };
+
+  // ---------- リールに乗せるワード（下のパネル・敵のそば 共通） ----------
+  const reelItems = cards.map((c): ReelItem => {
+    const targetEnemy = (state.enemies ?? {})[targetKey];
+    if (c.kind === "defense") {
+      const left = Math.max(0, Math.ceil((c.resolveAt - now) / 1000));
+      return {
+        id: c.id,
+        kind: "defense",
+        chip: "🛡️",
+        word: c.word,
+        label: c.defended
+          ? `🛡️ガードOK! あと${left}秒`
+          : `🛡️ぼうぎょ! のこり${left}秒`,
+      };
+    }
+    if (c.kind === "revive") {
+      return {
+        id: c.id,
+        kind: "revive",
+        chip: "⛑️",
+        word: c.word,
+        label: `⛑️そせい: ${state.players?.[c.pid]?.name ?? ""}`,
+      };
+    }
+    const genre = GENRES.find((g) => g.id === c.genre);
+    const weakHit =
+      mode === "attack" && !!targetEnemy?.alive && targetEnemy.weakness === c.genre;
+    const weakMult = weakHit
+      ? ENEMY_KINDS[targetEnemy!.kind]?.boss
+        ? TUNING.bossWeaknessMult
+        : TUNING.weaknessMult
+      : 1;
+    return {
+      id: c.id,
+      kind: "genre",
+      chip: genre?.icon ?? "❔",
+      word: c.word,
+      weak: weakHit,
+      kata: katakanaMode,
+      label: `${genre?.icon}${genre?.label}${weakHit ? ` ⚡弱点×${weakMult}` : ""}`,
+    };
+  });
+
+  // ---------- 「敵のそば」表示 ----------
+  // 打ったものが飛んでいく相手をふきだしの矢印で指す（WordLane のコメント参照）
+  const laneMode = wordPos === "enemy";
+  const weakestMate = allPlayers(state)
+    .filter(([, p]) => p.alive)
+    .sort((a, b) => a[1].hp / a[1].maxHp - b[1].hp / b[1].maxHp)[0];
+  const activeItem = reelItems.find((it) => it.id === activeCard?.id) ?? null;
+  let laneAnchor: LaneAnchor | null = null;
+  let laneTone = "attack";
+  if (activeCard?.kind === "defense") {
+    const ev = (state.events ?? {})[activeCard.id] as TelegraphEvent | undefined;
+    if (ev) laneAnchor = { selector: `.enemy-card[data-ekey="${ev.enemyIdx}"]`, side: "up" };
+    laneTone = "defense";
+  } else if (activeCard?.kind === "revive") {
+    laneAnchor = { selector: `.player-card[data-pid="${activeCard.pid}"]`, side: "down" };
+    laneTone = "revive";
+  } else if (mode === "heal") {
+    if (weakestMate) laneAnchor = { selector: `.player-card[data-pid="${weakestMate[0]}"]`, side: "down" };
+    laneTone = "heal";
+  } else {
+    laneAnchor = { selector: `.enemy-card[data-ekey="${targetKey}"]`, side: "up" };
+    laneTone = activeItem?.weak ? "weak" : "attack";
+  }
+  // こうげき／かいふく は ふきだしの中央（ラベルの頭）にも出す。目線を敵から外さずに今のモードが分かる
+  const modeBadge =
+    activeCard?.kind === "genre" ? (
+      <span className={`card-mode-badge ${mode}`}>
+        <PixelIcon name={mode === "attack" ? "swords" : "heart"} />
+        {mode === "attack" ? "こうげき" : "かいふく"}
+      </span>
+    ) : null;
 
   return (
     <div
@@ -910,6 +991,7 @@ export function Battle({ session, state, onLeave }: Props) {
             <PixelIcon name="sparkle" />ユニゾン
           </button>
         </div>
+        {!isSpectator && <DisplayToggles />}
         <SoundToggle />
         {!isSpectator && (
           <button
@@ -1027,6 +1109,30 @@ export function Battle({ session, state, onLeave }: Props) {
         </div>
       </div>
 
+      {/* ---- 敵のそばのワード（表示設定 = 敵のそば のときだけ） ---- */}
+      {laneMode && !isSpectator && me?.alive && (
+        unisonTyping && unisonWordRef.current ? (
+          <WordLane anchor={null} tone="unison">
+            <div className="active-card unison-card">
+              {dispWord(unisonWordRef.current.word, false)}
+            </div>
+          </WordLane>
+        ) : !unison?.active && activeItem ? (
+          <WordLane anchor={laneAnchor} tone={laneTone}>
+            <ReelCard
+              key={activeItem.id}
+              item={activeItem}
+              many={reelItems.length > 1}
+              badge={modeBadge}
+              className="in-lane"
+              onClick={() => {
+                if (reelItems.length > 1) setActiveCardId(nextReelId(reelItems, activeItem.id));
+              }}
+            />
+          </WordLane>
+        ) : null
+      )}
+
       {/* ---- 床の装飾（EN ガジェット） ---- */}
       <div className="deco-strip">
         {stage.deco.map((d, i) => (
@@ -1107,9 +1213,11 @@ export function Battle({ session, state, onLeave }: Props) {
                 <PixelIcon name="sparkle" /> ユニゾンアタック！ 全員で打ちきれ！（のこり
                 {Math.max(0, Math.ceil((unison!.deadline - now) / 1000))}秒）
               </div>
-              <div className="active-card unison-card">
-                {dispWord(unisonWordRef.current.word, false)}
-              </div>
+              {!laneMode && (
+                <div className="active-card unison-card">
+                  {dispWord(unisonWordRef.current.word, false)}
+                </div>
+              )}
             </div>
           ) : unison?.active && unison.done?.[room.myId] ? (
             <div className="unison-panel">
@@ -1151,47 +1259,8 @@ export function Battle({ session, state, onLeave }: Props) {
               <WordReel
                 activeId={activeCard?.id ?? ""}
                 onSelect={setActiveCardId}
-                items={cards.map((c): ReelItem => {
-                  const targetEnemy = (state.enemies ?? {})[targetKey];
-                  if (c.kind === "defense") {
-                    const left = Math.max(0, Math.ceil((c.resolveAt - now) / 1000));
-                    return {
-                      id: c.id,
-                      kind: "defense",
-                      chip: "🛡️",
-                      word: c.word,
-                      label: c.defended
-                        ? `🛡️ガードOK! あと${left}秒`
-                        : `🛡️ぼうぎょ! のこり${left}秒`,
-                    };
-                  }
-                  if (c.kind === "revive") {
-                    return {
-                      id: c.id,
-                      kind: "revive",
-                      chip: "⛑️",
-                      word: c.word,
-                      label: `⛑️そせい: ${state.players?.[c.pid]?.name ?? ""}`,
-                    };
-                  }
-                  const genre = GENRES.find((g) => g.id === c.genre);
-                  const weakHit =
-                    mode === "attack" && !!targetEnemy?.alive && targetEnemy.weakness === c.genre;
-                  const weakMult = weakHit
-                    ? ENEMY_KINDS[targetEnemy!.kind]?.boss
-                      ? TUNING.bossWeaknessMult
-                      : TUNING.weaknessMult
-                    : 1;
-                  return {
-                    id: c.id,
-                    kind: "genre",
-                    chip: genre?.icon ?? "❔",
-                    word: c.word,
-                    weak: weakHit,
-                    kata: katakanaMode,
-                    label: `${genre?.icon}${genre?.label}${weakHit ? ` ⚡弱点×${weakMult}` : ""}`,
-                  };
-                })}
+                items={reelItems}
+                hideCard={laneMode}
               />
               <div className="stat-row">
                 <span className={`combo ${combo >= 10 ? "hot" : ""} tier-${comboTier(combo)}`}>

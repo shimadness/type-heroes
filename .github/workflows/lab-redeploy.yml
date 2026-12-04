@@ -1,0 +1,22 @@
+name: Redeploy lab
+
+# lab ブランチに push されたら、main の「Deploy to GitHub Pages」を出し直す。
+#   Pages へのデプロイは main から走らせる（github-pages 環境は main からのデプロイだけを許す設定のことが多いため）。
+#   GITHUB_TOKEN からの workflow_dispatch は新しい実行を作れる。
+#   ※ deploy.yml の LAB_BRANCH を替えたら、下の branches も合わせる
+
+on:
+  push:
+    branches: [lab]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  redeploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run deploy.yml --ref main --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

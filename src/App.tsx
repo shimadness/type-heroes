@@ -17,6 +17,7 @@ import { Ranking } from "./screens/Ranking";
 import { Tutorial } from "./screens/Tutorial";
 import { Legal } from "./screens/Legal";
 import { trackGameEnd, trackPlayStart, trackScreen } from "./analytics";
+import { IS_LAB, roomKeyFor } from "./lab";
 
 export interface Session {
   store: Store;
@@ -69,8 +70,9 @@ export default function App() {
     async (pw: string, profile: JoinProfile, teamDiff: TeamDifficulty, mode: GameMode) => {
       try {
         const store = await netStore();
-        const code = sanitizeRoomCode(pw);
-        if (code.length < 3) throw new Error("あいことばは3文字以上にしてね");
+        const typed = sanitizeRoomCode(pw);
+        if (typed.length < 3) throw new Error("あいことばは3文字以上にしてね");
+        const code = roomKeyFor(typed); // ラボと本番の部屋は混ざらない（src/lab.ts）
         // 「使用中」＝いまも遊んでいる人がいる部屋だけ。
         // 全滅・クリア後に全員がタイトルへ戻った部屋は同じあいことばで作り直せる
         if (await Room.hasLivePlayers(store, code)) {
@@ -92,7 +94,7 @@ export default function App() {
   const joinRoom = useCallback(async (pw: string, profile: JoinProfile) => {
     try {
       const store = await netStore();
-      const code = sanitizeRoomCode(pw);
+      const code = roomKeyFor(sanitizeRoomCode(pw));
       const room = await Room.join(store, code, profile);
       trackPlayStart("join");
       rememberRoom(code);
@@ -107,7 +109,7 @@ export default function App() {
   const spectateRoom = useCallback(async (pw: string) => {
     try {
       const store = await netStore();
-      const code = sanitizeRoomCode(pw);
+      const code = roomKeyFor(sanitizeRoomCode(pw));
       const room = await Room.spectate(store, code);
       trackPlayStart("spectate");
       setSession({ store, room, isLocal: false });
@@ -163,6 +165,15 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
 
+  // ラボ版は、どの画面でも隅に小さな印を出す（本番と見分けるため）
+  return (
+    <>
+      {IS_LAB && <div className="lab-badge" aria-label="ラボ版">LAB</div>}
+      {renderScreen()}
+    </>
+  );
+
+  function renderScreen() {
   if (showTutorial) {
     return <Tutorial onExit={() => setShowTutorial(false)} />;
   }
@@ -201,4 +212,5 @@ export default function App() {
   if (status === "battle") return <Battle {...common} />;
   if (status === "stageclear") return <StageClear {...common} />;
   return <Result {...common} />;
+  }
 }

@@ -9,6 +9,7 @@ import { alienFor, enAsset } from "../assets";
 import { fireAndForget } from "../net/store";
 import { PixelIcon, Px } from "../ui/PixelIcon";
 import { sfx } from "../sfx";
+import { IS_LAB } from "../lab";
 
 interface Props {
   session: Session;
@@ -132,7 +133,7 @@ export function Result({ session, state, onLeave }: Props) {
           </div>
           <div>
             WAVE {state.meta.wave + 1} まで到達 ／ 生存 {fmtTime(timeMs)}
-            {!session.isLocal && kills > 0 && (
+            {!session.isLocal && !IS_LAB && kills > 0 && (
               <span className="rank-note">（ランキングに登録したよ）</span>
             )}
           </div>
@@ -151,7 +152,7 @@ export function Result({ session, state, onLeave }: Props) {
           </div>
           <div className="result-time">
             クリアタイム: <b>{fmtTime(timeMs)}</b>
-            {!session.isLocal && <span className="rank-note">（ランキングに登録したよ）</span>}
+            {!session.isLocal && !IS_LAB && <span className="rank-note">（ランキングに登録したよ）</span>}
           </div>
         </>
       )}

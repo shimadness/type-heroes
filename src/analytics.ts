@@ -10,10 +10,11 @@ declare global {
   }
 }
 
-/** 開発中（npm run dev）や localhost では計測しない＝自分のテストが来訪者数に混ざらない */
+/** 開発中（npm run dev）や localhost・ラボ版（/lab/）では計測しない＝テストが来訪者数に混ざらない */
 const enabled =
   GA_MEASUREMENT_ID !== "" &&
   !import.meta.env.DEV &&
+  import.meta.env.VITE_LAB !== "1" &&
   !["localhost", "127.0.0.1"].includes(location.hostname);
 
 export function initAnalytics(): void {

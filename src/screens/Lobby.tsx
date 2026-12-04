@@ -9,6 +9,7 @@ import { alienFor } from "../assets";
 import { fireAndForget } from "../net/store";
 import type { CSSProperties } from "react";
 import { PixelIcon, Px } from "../ui/PixelIcon";
+import { roomCodeLabel } from "../lab";
 
 interface Props {
   session: Session;
@@ -57,7 +58,7 @@ export function Lobby({ session, state, onLeave }: Props) {
         )}
         {!session.isLocal && (
           <div className="pw-banner">
-            あいことば: <b>{room.code}</b>
+            あいことば: <b>{roomCodeLabel(room.code)}</b>
             <span className="pw-hint">（なかまに教えてあげよう）</span>
           </div>
         )}

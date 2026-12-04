@@ -62,6 +62,17 @@ public/en/             ドット絵（Engineer Navigator から流用）
 database.rules.json    ★RTDB の DB全体ルール（TWINKLE と共用）
 ```
 
+## ラボ（typeheroes.net/lab/）
+
+本番に出す前の試作をメンバーに遊んでもらう入口。本番（`/`）は main、ラボ（`/lab/`）は `lab` ブランチを
+`VITE_LAB=1` でビルドして、同じ Pages に置く（`.github/workflows/deploy.yml`）。
+
+- ラボに出すものを替える: `git push -f origin <試作のブランチ>:lab`（`lab-redeploy.yml` が本番ごと出し直す。本番の中身は main のまま）
+- 試作のブランチには main を取り込んでおくこと（`src/lab.ts` が無いと、ラボの部屋分けや LAB の印が効かない）
+- ラボと本番は同じ RTDB・同じドメイン。混ざらないための決まりは `src/lab.ts` に集めてある
+  （部屋のキーの頭に `L`／本番は `L` で始まる部屋に入れない・ランキングと GA に送らない・自己ベストは別キー）
+- 手元: `npm run dev:lab`（ラボ版で起動）／`npm run build:lab`
+
 ## 決まりごと
 
 - **結果を待たない RTDB 書き込みは `fireAndForget(ラベル, promise)` で包む**。
@@ -77,7 +88,7 @@ database.rules.json    ★RTDB の DB全体ルール（TWINKLE と共用）
 ## 開発コマンド
 
 ```bash
-npm run dev     # 開発サーバー
+npm run dev     # 開発サーバー（npm run dev:lab でラボ版）
 npm run build   # 型チェック + ビルド。コード変更後は必ず通すこと
 npm test        # ワードDB と漢字表記の突き合わせ
 ```

@@ -47,6 +47,7 @@ import { PixelIcon, Px } from "../ui/PixelIcon";
 import { centerOf, flashScreen, fx, lunge, punch, rattle } from "../ui/fx";
 import { guardReadyFeel, impactFeel, strikeFeel, unisonFeel } from "../ui/feel";
 import { SoundToggle } from "../ui/SoundToggle";
+import { roomCodeLabel } from "../lab";
 
 const TOUCH = isTouchDevice();
 
@@ -1292,7 +1293,7 @@ export function Battle({ session, state, onLeave }: Props) {
 
       {isSpectator && (
         <div className="spectate-bar">
-          <PixelIcon name="eye" /> 観戦中 — {room.code}
+          <PixelIcon name="eye" /> 観戦中 — {roomCodeLabel(room.code)}
           <button className="btn ghost" onClick={onLeave}>
             観戦をやめる
           </button>

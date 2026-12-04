@@ -1,6 +1,7 @@
 // 結果画面の個人成績（ランク S〜C）と自己ベストの記録。
 // 自己ベストはこの端末の localStorage にだけ持つ（ランキングとは別。ひとりでも伸びが見えるように）
 import { GRADE } from "./data";
+import { recordKey } from "../lab";
 import type { PlayerStats } from "./types";
 
 export interface Report {
@@ -34,7 +35,7 @@ export function makeReport(stats: PlayerStats | undefined, endedAt: number): Rep
 }
 
 // ---- 自己ベスト ----
-const BEST_KEY = "th_best";
+const BEST_KEY = recordKey("th_best"); // ラボの自己ベストは本番と別に持つ
 export interface Best {
   score: number;
   kpm: number;

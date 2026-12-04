@@ -54,11 +54,14 @@ jobs:
           path: lab-src
       - if: steps.lab.outputs.exists == 'true'
         name: ラボをビルドして dist/lab に置く
+        # ラボが壊れていても本番（/）の公開は止めない（そのときは /lab/ が出ないだけ）
+        continue-on-error: true
         working-directory: lab-src
         run: |
           npm ci
           npx tsc --noEmit
-          VITE_LAB=1 npx vite build --outDir ../dist/lab --emptyOutDir
+          VITE_LAB=1 npx vite build --outDir ../lab-dist --emptyOutDir
+          mv ../lab-dist ../dist/lab
           # Search Console の所有確認は本番（/）のものだけ。ラボには置かない
           rm -f ../dist/lab/google*.html
 

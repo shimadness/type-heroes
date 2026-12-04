@@ -1,5 +1,11 @@
 name: Deploy to GitHub Pages
 
+# 本番（/）は main、ラボ（/lab/）は LAB_BRANCH をビルドして、1つの Pages にまとめて出す。
+#   ラボに出すものを替える = LAB_BRANCH のブランチを、出したいコミットに向ける（下の lab-redeploy.yml が自動で出し直す）:
+#     git push -f origin <試作のブランチ>:lab
+#   LAB_BRANCH がリモートに無ければ、ラボは作らず本番だけを出す（今までと同じ）。
+#   ラボ版は VITE_LAB=1 でビルドする（src/lab.ts: LAB の印・部屋の分離・ランキング／GA に送らない）。
+
 on:
   push:
     branches: [main]
@@ -14,16 +20,48 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  LAB_BRANCH: lab # ラボ（/lab/）に出すブランチ。替えるのはここ1か所
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # 本番はいつも main から（ラボの出し直しで workflow_dispatch されたときも main）
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: npm ci
       - run: npm run build
+
+      # ラボ（/lab/）
+      - name: ラボのブランチがあるか
+        id: lab
+        run: |
+          if git ls-remote --exit-code --heads origin "$LAB_BRANCH" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::ブランチ $LAB_BRANCH が無いので、ラボ（/lab/）は出さない"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.lab.outputs.exists == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.LAB_BRANCH }}
+          path: lab-src
+      - if: steps.lab.outputs.exists == 'true'
+        name: ラボをビルドして dist/lab に置く
+        working-directory: lab-src
+        run: |
+          npm ci
+          npx tsc --noEmit
+          VITE_LAB=1 npx vite build --outDir ../dist/lab --emptyOutDir
+          # Search Console の所有確認は本番（/）のものだけ。ラボには置かない
+          rm -f ../dist/lab/google*.html
+
       - uses: actions/configure-pages@v5
         with:
           enablement: true

@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "dev:lab": "VITE_LAB=1 vite",
+    "build:lab": "tsc --noEmit && VITE_LAB=1 vite build",
     "preview": "vite preview",
     "test": "node scripts/check-kanji.mjs"
   },

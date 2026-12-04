@@ -2249,3 +2249,20 @@ body.hitstop .battle-screen {
     height: 30px;
   }
 }
+
+/* ---------- ラボ版の印（VITE_LAB=1 のときだけ出る。src/lab.ts） ---------- */
+.lab-badge {
+  position: fixed;
+  left: 6px;
+  bottom: 6px;
+  z-index: 60;
+  padding: 2px 6px;
+  border: 2px solid #a3e635;
+  border-radius: 4px;
+  background: rgba(20, 30, 10, 0.85);
+  color: #d9f99d;
+  font-family: "Press Start 2P", monospace;
+  font-size: 9px;
+  letter-spacing: 1px;
+  pointer-events: none;
+}

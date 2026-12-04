@@ -17,6 +17,7 @@ import {
 import { GENRES, type GenreId } from "../typing/words";
 import { Room, ROOT, aliveEnemies, allPlayers, alivePlayers, isSurvival } from "./room";
 import { PLAYER_MAX_HP, roleDef } from "./data";
+import { IS_LAB } from "../lab";
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -560,6 +561,7 @@ export class HostBrain {
   }
 
   private async writeRanking(state: RoomState, clearedAt: number) {
+    if (IS_LAB) return; // ラボで遊んだ結果は本番のランキングに混ぜない
     const timeMs = clearedAt - state.meta.startedAt;
     const names = allPlayers(state).map(([, p]) => p.name);
     await this.store.push(`${ROOT}/ranking/${state.meta.diff}`, {
@@ -575,7 +577,7 @@ export class HostBrain {
     kills: number,
     endedAt: number
   ) {
-    if (kills <= 0) return;
+    if (kills <= 0 || IS_LAB) return; // ラボの結果は本番のランキングに混ぜない
     const names = allPlayers(state).map(([, p]) => p.name);
     await this.store.push(`${ROOT}/survival/${state.meta.diff}`, {
       names,

@@ -710,7 +710,22 @@ body {
 }
 .float-heal { color: var(--hp); }
 .float-hurt { color: #f87171; font-size: 24px; }
-.float-guard { color: #93c5fd; }
+.float-guard { color: #93c5fd; font-size: 22px; }
+/* ジャスト: いちばん大きく、金のふちで弾む */
+.float-parry {
+  color: #fff6c2;
+  font-size: 34px;
+  letter-spacing: 1px;
+  text-shadow: 0 0 6px #ffd866, 0 0 14px #ff9f43, 0 2px 4px rgba(0, 0, 0, 0.8);
+  animation-name: floatup-parry;
+}
+@keyframes floatup-parry {
+  0% { transform: scale(2.2); opacity: 0; }
+  12% { transform: scale(0.9); opacity: 1; }
+  22% { transform: scale(1.1); }
+  70% { transform: translateY(-14px) scale(1); opacity: 1; }
+  100% { transform: translateY(-30px) scale(1); opacity: 0; }
+}
 .float-fury {
   color: #fb923c;
   font-size: 24px;
@@ -847,10 +862,6 @@ body {
 .word-card.weak-match.active {
   box-shadow: 0 0 14px rgba(255, 213, 74, 0.5);
 }
-.word-card.defense {
-  border-color: #ef4444;
-  animation: pulse-red 0.7s infinite;
-}
 .word-card.revive {
   border-color: var(--hp);
 }
@@ -859,7 +870,6 @@ body {
   color: var(--sub);
   margin-bottom: 4px;
 }
-.card-label.defense { color: #fca5a5; }
 .card-label.revive { color: var(--hp); }
 .card-jp {
   font-size: 20px;
@@ -1450,10 +1460,6 @@ body {
   border-color: var(--gold);
   box-shadow: 0 0 16px rgba(255, 213, 74, 0.55);
 }
-.word-card.reel-card.defense {
-  border-color: #ef4444;
-  animation: reel-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15), pulse-red 0.7s 0.22s infinite;
-}
 .word-card.reel-card.revive {
   border-color: var(--hp);
 }
@@ -1538,11 +1544,6 @@ body {
   width: 10px;
   height: 10px;
   margin-left: 1px;
-}
-.reel-chip.defense {
-  border-color: #ef4444;
-  animation: pulse-red 0.7s infinite;
-  opacity: 1;
 }
 .reel-chip.revive {
   border-color: var(--hp);
@@ -1908,6 +1909,28 @@ body {
   .cutin-band, .cutin-band img, .screen-flash.rage { animation-duration: 1.9s; animation-timing-function: steps(1); }
 }
 
+/* ---------- ぼうぎょ（パリィ） ---------- */
+/* ジャスト: 白→金の閃光が一瞬で抜ける。ガード: 青いふちが短く光る */
+.screen-flash.parry {
+  background: radial-gradient(circle at 50% 55%, rgba(255, 255, 255, 0.95), rgba(255, 216, 102, 0.6) 40%, rgba(255, 216, 102, 0) 80%);
+  animation: flash-parry ease-out forwards;
+}
+@keyframes flash-parry {
+  0% { opacity: 1; }
+  12% { opacity: 0.35; }
+  24% { opacity: 0.8; }
+  100% { opacity: 0; }
+}
+.screen-flash.guard {
+  box-shadow: inset 0 0 90px 18px rgba(96, 165, 250, 0.65);
+  animation: hurt-flash ease-out forwards;
+}
+/* ヒットストップ中は画面のアニメを止める（打鍵は止めない） */
+body.hitstop .battle-screen *,
+body.hitstop .battle-screen {
+  animation-play-state: paused !important;
+}
+
 /* ---------- チームの見せ場 ---------- */
 .screen-flash.gold {
   background: radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.9), rgba(255, 216, 102, 0.55) 45%, transparent 85%);
@@ -2144,7 +2167,6 @@ body {
 .lane-bubble.tone-weak { --lane-color: var(--gold); }
 .lane-bubble.tone-heal,
 .lane-bubble.tone-revive { --lane-color: var(--hp); }
-.lane-bubble.tone-defense { --lane-color: #ef4444; }
 .lane-bubble.tone-unison { --lane-color: var(--gold); }
 .lane-arrow {
   position: absolute;

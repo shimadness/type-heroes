@@ -19,6 +19,13 @@ import { Room, ROOT, aliveEnemies, allPlayers, alivePlayers, isSurvival } from "
 import { PLAYER_MAX_HP, roleDef } from "./data";
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+// 開発用: `npm run dev` で URL に ?fastatk を付けると、敵の攻撃が約3倍の頻度になる（ぼうぎょの手触りを試す用）。
+// 本番ビルドでは import.meta.env.DEV が false なので効かない
+const DEV_ATK_SCALE =
+  import.meta.env.DEV && typeof location !== "undefined" && new URLSearchParams(location.search).has("fastatk")
+    ? 0.35
+    : 1;
 const pick = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
 export class HostBrain {
@@ -228,7 +235,7 @@ export class HostBrain {
     const teamScale = count <= 1 ? 1.7 : count === 2 ? 1.3 : 1;
     for (const [key, e] of enemies) {
       const kind = ENEMY_KINDS[e.kind];
-      const interval = kind.atkInterval * tuning.atkIntervalMult * teamScale;
+      const interval = kind.atkInterval * tuning.atkIntervalMult * teamScale * DEV_ATK_SCALE;
       if (!this.nextAtkAt[key]) {
         this.nextAtkAt[key] = now + interval * rand(0.6, 1.3);
       }

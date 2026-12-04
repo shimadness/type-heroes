@@ -2,6 +2,8 @@
 // （打鍵のたびに state を増やすと、ただでさえ忙しいバトル画面の再描画が重くなるため）
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { TUNING } from "../game/data";
+import type { ParryCue } from "../game/parry";
 
 export interface Pt {
   x: number;
@@ -67,6 +69,11 @@ const bolts: Bolt[] = [];
 const slashes: Slash[] = [];
 const rings: Ring[] = [];
 let aims: Aim[] = [];
+// ワードの周りの輪（パリィの合図）。target はいま打っているワードのカード
+let parryCues: ParryCue[] = [];
+let parryTarget: () => Element | null = () => null;
+// ヒットストップ: この時刻（performance.now）までは粒子・斬撃を止めて、絵だけ描き続ける
+let frozenUntil = 0;
 
 function resize() {
   if (!canvas) return;
@@ -89,7 +96,7 @@ function spawn(p: Particle) {
 function frame(nowMs: number) {
   raf = 0;
   if (!canvas || !g) return;
-  const dt = Math.min(40, nowMs - last);
+  const dt = nowMs < frozenUntil ? 0 : Math.min(40, nowMs - last);
   last = nowMs;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, window.innerWidth, window.innerHeight);
@@ -214,10 +221,103 @@ function frame(nowMs: number) {
     }
   }
 
-  if (particles.length || bolts.length || slashes.length || rings.length || aims.length) raf = requestAnimationFrame(frame);
+  drawParryRings(g, wall, nowMs);
+
+  if (particles.length || bolts.length || slashes.length || rings.length || aims.length || parryCues.length)
+    raf = requestAnimationFrame(frame);
+}
+
+const PARRY_PAD = 56; // 輪がいちばん大きいとき、カードのふちからどれだけ外にあるか（px）
+const PARRY_FADE_IN = 500; // 縮みはじめる前に、このmsかけて輪が浮かび上がる
+const PARRY_COLORS = { far: "#ef4444", guard: "#60a5fa", just: "#ffd866", held: "#93c5fd" };
+
+/**
+ * ワードのカードの周りに、縮んでいく輪を描く。カードのふちに重なった瞬間が着弾。
+ *   赤い点線（まだ早い）→ 青い実線（ガードできる）→ 金色（ジャスト）。
+ *   ふちには白い細線を引いておき、「ここに重なったら」の的にする。
+ *   ガード済みの攻撃は、青い輪をふちに止めて「構えている」ことを見せる。
+ * ゲームの合図なので、「視差効果を減らす」設定でも消さない（点滅だけやめる）
+ */
+function drawParryRings(c: CanvasRenderingContext2D, wall: number, nowMs: number) {
+  if (parryCues.length === 0) return;
+  const el = parryTarget();
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  if (r.width === 0) return;
+  const calm = calmMotion();
+  for (const q of parryCues) {
+    const rem = q.resolveAt - wall;
+    if (rem < -q.windows.just) continue;
+    // まだ遠い攻撃は出さない（照準線が知らせている）。縮みはじめる少し前から、ふわっと出す
+    const lead = Math.max(1, TUNING.parryRingLead);
+    if (rem > lead + PARRY_FADE_IN) continue;
+    const fadeIn = Math.min(1, (lead + PARRY_FADE_IN - rem) / PARRY_FADE_IN);
+    if (q.result === "guard") {
+      // 構え中: ふちに青い枠を重ねて、脈打たせる
+      c.globalAlpha = calm ? 0.9 : 0.65 + 0.3 * Math.sin(nowMs / 90);
+      c.strokeStyle = PARRY_COLORS.held;
+      c.lineWidth = 6;
+      c.strokeRect(r.left - 5, r.top - 5, r.width + 10, r.height + 10);
+      c.globalAlpha *= 0.35;
+      c.lineWidth = 14;
+      c.strokeRect(r.left - 9, r.top - 9, r.width + 18, r.height + 18);
+      c.globalAlpha = 1;
+      continue;
+    }
+    if (q.result === "just") continue;
+    const k = Math.min(1, Math.max(0, rem / lead)); // 1 = 大きい（遠い）→ 0 = ふちに重なる
+    const pad = Math.round(PARRY_PAD * k);
+    // 画面の外にはみ出さない（スマホはカードが画面いっぱいなので、横はほとんど縮まず縦に縮む）
+    const padX = Math.max(0, Math.min(pad, r.left - 6, window.innerWidth - r.right - 6));
+    const inJust = Math.abs(rem) <= q.windows.just;
+    const inGuard = !inJust && rem > 0 && rem <= q.windows.guard;
+    const color = inJust ? PARRY_COLORS.just : inGuard ? PARRY_COLORS.guard : PARRY_COLORS.far;
+    // 的（カードのふち）
+    c.globalAlpha = inJust ? 1 : 0.55 * fadeIn;
+    c.strokeStyle = inJust ? "#fff" : "rgba(255,255,255,0.8)";
+    c.lineWidth = inJust ? 4 : 2;
+    c.strokeRect(r.left - 2, r.top - 2, r.width + 4, r.height + 4);
+    // 輪
+    const closing = rem <= lead;
+    c.globalAlpha = closing ? 1 : fadeIn * (0.55 + (calm ? 0 : 0.2 * Math.sin(nowMs / 160)));
+    c.strokeStyle = color;
+    c.lineWidth = inJust ? 7 : inGuard ? 5 : 4;
+    c.setLineDash(inGuard || inJust ? [] : [10, 6]);
+    c.strokeRect(r.left - padX - 2, r.top - pad - 2, r.width + padX * 2 + 4, r.height + pad * 2 + 4);
+    c.setLineDash([]);
+    // 角の鉤（ドット絵の照準っぽく）。輪といっしょに縮む
+    const hook = 12;
+    c.fillStyle = color;
+    for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const x = sx ? r.right + padX + 2 : r.left - padX - 2;
+      const y = sy ? r.bottom + pad + 2 : r.top - pad - 2;
+      c.fillRect(Math.round(x - (sx ? hook : 0) - 3), Math.round(y - 3), hook + 6, 6);
+      c.fillRect(Math.round(x - 3), Math.round(y - (sy ? hook : 0) - 3), 6, hook + 6);
+    }
+    c.globalAlpha = 1;
+  }
 }
 
 export const fx = {
+  /**
+   * ワードの周りの輪（パリィの合図）を差し替える。target はいま打っているワードのカードを返す関数
+   * （ワードの置き場所＝下のパネル／敵のそば が変わっても、描くたびに拾い直す）
+   */
+  setParryCues(next: ParryCue[], target: () => Element | null) {
+    parryCues = next;
+    parryTarget = target;
+    kick();
+  },
+  /** ヒットストップ: 粒子と斬撃を ms だけ止め、画面のCSSアニメも止める（打鍵は止めない） */
+  hitstop(ms: number) {
+    if (calmMotion()) return;
+    frozenUntil = performance.now() + ms;
+    document.body.classList.add("hitstop");
+    setTimeout(() => {
+      if (performance.now() >= frozenUntil - 5) document.body.classList.remove("hitstop");
+    }, ms);
+    kick();
+  },
   /** いま出ている攻撃予告の照準線をまとめて差し替える（空配列で消える） */
   setAims(next: Aim[]) {
     aims = calmMotion() ? [] : next;
@@ -331,7 +431,7 @@ export const fx = {
  * 画面全体が一瞬光る（hurt = 被弾の赤いふち / white = ボス撃破 / rage = いかり爆発）。
  * body に直接置くので、直後に画面が切り替わっても（ボス撃破 → ステージクリア）最後まで光りきる
  */
-export function flashScreen(kind: "hurt" | "white" | "rage" | "gold", ms: number) {
+export function flashScreen(kind: "hurt" | "white" | "rage" | "gold" | "parry" | "guard", ms: number) {
   const el = document.createElement("div");
   el.className = `screen-flash ${kind}`;
   el.style.animationDuration = `${ms}ms`;
@@ -363,6 +463,21 @@ export function lunge(el: Element | null | undefined, toward: Pt | null) {
       { transform: "translate(0,0) scale(1)" },
     ],
     { duration: 360, easing: "cubic-bezier(.3,0,.2,1)" }
+  );
+}
+
+/** ジャストガードではじき返された敵: 白く光って後ろへのけぞり、ふらついて戻る */
+export function recoil(el: Element | null | undefined) {
+  if (!el || calmMotion() || typeof el.animate !== "function") return;
+  el.animate(
+    [
+      { transform: "translate(0,0) rotate(0) scale(1)", filter: `${TINT} brightness(5)` },
+      { transform: "translate(0,-26px) rotate(-14deg) scale(0.86)", filter: `${TINT} brightness(2.4)`, offset: 0.22 },
+      { transform: "translate(0,-14px) rotate(9deg) scale(0.94)", filter: `${TINT} brightness(1.3)`, offset: 0.5 },
+      { transform: "translate(0,-4px) rotate(-4deg) scale(0.98)", offset: 0.75 },
+      { transform: "translate(0,0) rotate(0) scale(1)", filter: `${TINT} brightness(1)` },
+    ],
+    { duration: 620, easing: "cubic-bezier(.2,.8,.3,1)" }
   );
 }
 
@@ -428,6 +543,7 @@ export function FxCanvas() {
       raf = 0;
       particles.length = bolts.length = slashes.length = rings.length = 0;
       aims = [];
+      parryCues = [];
       canvas = null;
       g = null;
     };

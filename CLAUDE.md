@@ -47,9 +47,10 @@
 
 ```
 src/typing/romaji.ts   ローマ字判定エンジン（si/shi・っ・ん の複数入力パターンを並列ステートで受理）
-src/typing/words.ts    ワードDB（ジャンル×難易度）＋防御/蘇生/ユニゾン用の特殊ワード
+src/typing/words.ts    ワードDB（ジャンル×難易度）＋蘇生/ユニゾン用の特殊ワード
 src/typing/kanji.ts    ワードの漢字表記（表示だけ。words.ts にワードを足したらここも。npm test が漏れを検査）
 src/game/data.ts       ★バランス定数（TUNING / DIFF_TUNING）・敵・ステージ・ロール・装備
+src/game/parry.ts      ぼうぎょ（パリィ）の判定。着弾の直前にワードを打ち切る＝ガード／ぴったり＝ジャスト
 src/game/room.ts       ルーム操作（プレイヤー共通アクション）
 src/game/host.ts       部屋主だけが動かす進行役（敵AI・ウェーブ進行・ユニゾン判定・ランキング登録）
 src/net/store.ts       通信抽象（FirebaseStore / LocalStore）＋ fireAndForget

@@ -2,7 +2,7 @@
 // 「敵のそば」表示のワード置き場
 //   敵の列のすぐ下に帯（レーン）を取り、いま打つワードのふきだしを置く。
 //   ふきだしは「打ったものが飛んでいく相手」の真下（上）に寄り、矢印でその相手を指す:
-//     こうげき → ねらっている敵 / ぼうぎょ → 攻撃してくる敵（上向き）
+//     こうげき → ねらっている敵（上向き）
 //     かいふく → いちばん減っている仲間 / そせい → 気絶した仲間（下向き）
 //   敵の上に重ねず流れの中に置くので、敵が何体いても・ボスでも敵の絵とは重ならない。
 // ============================================================
@@ -16,7 +16,7 @@ export interface LaneAnchor {
 
 interface Props {
   anchor: LaneAnchor | null;
-  tone: string; // 矢印の色（attack / weak / heal / defense / revive / unison）
+  tone: string; // 矢印の色（attack / weak / heal / revive / unison）
   children: ReactNode;
 }
 

@@ -2,7 +2,7 @@
 // タイプワードのリールUI
 //   複数のワードを横に並べず、いま打つ1枚だけを大きく見せる。
 //   Tab（or つぎボタン／カードタップ）でスロットのリールが回るように次のワードへ。
-//   下の小さなチップ列が「リールに何が乗っているか」（防御・そせい・弱点）を示す。
+//   下の小さなチップ列が「リールに何が乗っているか」（そせい・弱点）を示す。
 //   本編（Battle）とチュートリアルで共用。
 //   「敵のそば」表示（displayPrefs.wordPos = enemy）のときは、カードだけを Battle が
 //   敵の近くに出し（ReelCard）、ここはチップ列と「つぎ」だけを出す（hideCard）。
@@ -14,7 +14,7 @@ import { useDisplayPrefs } from "./DisplayToggles";
 
 export interface ReelItem {
   id: string;
-  kind: "genre" | "defense" | "revive" | "unison";
+  kind: "genre" | "revive" | "unison";
   label: string; // カード上部のラベル
   chip: string; // リール一覧に出す短い記号（ジャンルアイコンなど）
   word: TypingWord;

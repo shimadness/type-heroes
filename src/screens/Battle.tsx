@@ -24,12 +24,19 @@ import {
   roleDef,
 } from "../game/data";
 import { HostBrain } from "../game/host";
+import {
+  judgeParry,
+  lateGrace,
+  parryTakenMult,
+  parryWindows,
+  type ParryCue,
+  type ParryResult,
+} from "../game/parry";
 import { Room, aliveEnemies, allPlayers, isSurvival } from "../game/room";
 import { TypingWord } from "../typing/romaji";
 import { kanjiFor } from "../typing/kanji";
 import {
   GENRES,
-  pickDefense,
   pickRevive,
   pickUnison,
   pickWord,
@@ -45,7 +52,14 @@ import { WordLane, type LaneAnchor } from "../ui/WordLane";
 import { DisplayToggles, useDisplayPrefs } from "../ui/DisplayToggles";
 import { PixelIcon, Px } from "../ui/PixelIcon";
 import { centerOf, flashScreen, fx, lunge, punch, rattle } from "../ui/fx";
-import { guardReadyFeel, impactFeel, strikeFeel, unisonFeel } from "../ui/feel";
+import {
+  guardFeel,
+  guardReadyFeel,
+  hurtFeel,
+  parryFeel,
+  strikeFeel,
+  unisonFeel,
+} from "../ui/feel";
 import { SoundToggle } from "../ui/SoundToggle";
 
 const TOUCH = isTouchDevice();
@@ -63,20 +77,23 @@ interface GenreCard {
   genre: GenreId;
   word: TypingWord;
 }
-interface DefenseCard {
-  kind: "defense";
-  id: string; // event id
-  word: TypingWord;
-  resolveAt: number;
-  defended: boolean;
-}
 interface ReviveCard {
   kind: "revive";
   id: string; // "revive_" + pid
   pid: string;
   word: TypingWord;
 }
-type Card = GenreCard | DefenseCard | ReviveCard;
+type Card = GenreCard | ReviveCard;
+
+/** 自分に向かってくる攻撃1つ（ぼうぎょ＝パリィの判定待ち）。ワードは切り替えない */
+interface Incoming {
+  id: string; // event id
+  enemyIdx: number;
+  dmg: number;
+  startAt: number; // 自分の時計
+  resolveAt: number; // 自分の時計での着弾
+  result: ParryResult | null; // guard = 構えて着弾待ち / just = はじき返して決着
+}
 
 interface FloatFx {
   id: number;
@@ -97,6 +114,8 @@ const enemySpriteEl = (key: string) =>
   document.querySelector(`.enemy-card[data-ekey="${key}"] .enemy-sprite`);
 const playerCardEl = (pid: string) => document.querySelector(`.player-card[data-pid="${pid}"]`);
 const wordCardEl = () => document.querySelector(".unison-card, .reel-card");
+// lunge() は 360ms の真ん中で相手に届く。輪がふちに重なる瞬間（着弾）に届くよう、そのぶん先に飛ばす
+const LUNGE_REACH_MS = 180;
 
 let uidSeq = 0;
 const uid = () => `c${uidSeq++}`;
@@ -127,7 +146,7 @@ export function Battle({ session, state, onLeave }: Props) {
   const { wordPos } = useDisplayPrefs();
 
   const genreCardsRef = useRef<GenreCard[]>([]);
-  const defenseCardsRef = useRef<DefenseCard[]>([]);
+  const incomingRef = useRef<Map<string, Incoming>>(new Map());
   const reviveWordsRef = useRef<Map<string, TypingWord>>(new Map());
   const unisonWordRef = useRef<{ deadline: number; word: TypingWord } | null>(null);
   const floatsRef = useRef<FloatFx[]>([]);
@@ -249,25 +268,18 @@ export function Battle({ session, state, onLeave }: Props) {
           sfx.rage();
           flashScreen("rage", 700);
         }
+        // ねらわれても、打っているワードはそのまま。ワードの周りに輪が出て、着弾に向けて縮む
         if (targetsMe && me?.alive) {
-          const w = pickDefense();
-          defenseCardsRef.current = [
-            ...defenseCardsRef.current,
-            {
-              kind: "defense",
-              id,
-              word: new TypingWord(w.d, w.k, kanjiFor(w.d)),
-              resolveAt,
-              defended: false,
-            },
-          ];
+          incomingRef.current.set(id, {
+            id,
+            enemyIdx: t.enemyIdx,
+            dmg: t.dmg,
+            startAt: Date.now(),
+            resolveAt,
+            result: null,
+          });
+          syncCues();
           sfx.charge();
-          // 入力途中のワードがなければ防御カードに自動フォーカス
-          // （打ちかけを中断させるとミス連発になるため、途中ならフォーカスは奪わない）
-          const ac = activeCardRef.current;
-          if (!ac || ac.word.typedCount === 0 || ac.word.finished) {
-            setActiveCardId(id);
-          }
           forceUpdate();
         }
       } else if (ev.type === "gimmick") {
@@ -278,46 +290,138 @@ export function Battle({ session, state, onLeave }: Props) {
         forceUpdate();
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.events, isSpectator, me?.alive, room.myId, regenAllCards, forceUpdate]);
 
-  // ---------- telegraph 解決（被ダメ適用は各自）----------
+  // ---------- ぼうぎょ（パリィ）----------
+  // 輪（合図）をいまの攻撃に合わせる。段階2の敵の動きも ParryCue の時刻に合わせられる
+  const syncCues = useCallback(() => {
+    const w = parryWindows(stateRef.current.meta.diff);
+    const cues: ParryCue[] = [...incomingRef.current.values()].map((inc) => ({
+      id: inc.id,
+      startAt: inc.startAt,
+      resolveAt: inc.resolveAt,
+      windows: w,
+      result: inc.result,
+    }));
+    fx.setParryCues(cues, () =>
+      document.querySelector(".battle-screen .unison-card, .battle-screen .reel-card")
+    );
+  }, []);
+  useEffect(() => () => fx.setParryCues([], () => null), []);
+
+  /** 被弾（またはガードで受けた）を自分のライフに書く。result = null は ぼうぎょ失敗 */
+  const takeHit = useCallback(
+    (inc: Incoming, result: ParryResult | null) => {
+      const myself = stateRef.current.players?.[room.myId];
+      if (!myself?.alive) return;
+      const dmg = Math.round(inc.dmg * Room.takenMult(myself) * parryTakenMult(result));
+      if (dmg > 0) fireAndForget("被ダメージ適用", room.damageSelf(dmg));
+      const me = playerCardEl(room.myId);
+      if (result === "guard") {
+        guardFeel(me);
+        addFloat(`🛡️ガード -${dmg}`, "float-guard", "self");
+      } else {
+        hurtFeel(me);
+        doShake();
+        addFloat(`-${dmg}`, "float-hurt", "self");
+      }
+    },
+    [room, addFloat, doShake]
+  );
+
+  /** ジャストガードの決着: 0ダメージ（parryTakenMult）＋攻撃してきた敵へはんげき */
+  const takeParried = useCallback((inc: Incoming) => {
+    const s = stateRef.current;
+    const myself = s.players?.[room.myId];
+    if (!myself) return;
+    const key = String(inc.enemyIdx);
+    parryFeel(wordCardEl(), enemySpriteEl(key), playerCardEl(room.myId));
+    addFloat("⚡ジャスト!", "float-parry", "self");
+    const taken = Math.round(inc.dmg * Room.takenMult(myself) * parryTakenMult("just"));
+    if (taken > 0) fireAndForget("被ダメージ適用", room.damageSelf(taken));
+    const counter = Math.max(1, Math.round(inc.dmg * TUNING.parryCounterMult));
+    if ((s.enemies ?? {})[key]?.alive) {
+      statsDelta.current.damage += counter;
+      enemyHitAt.current[key] = Date.now();
+      setTimeout(() => addFloat(`はんげき ${counter}`, "float-crit", "enemy"), 260);
+      fireAndForget(
+        "はんげき",
+        room.damageEnemy(inc.enemyIdx, counter).then((killed) => {
+          if (killed) statsDelta.current.kills++;
+        })
+      );
+    }
+  }, [room, addFloat]);
+
+  /**
+   * どれかのワードを打ち切った瞬間に呼ぶ。着弾の窓の中なら ガード／ジャスト になる。
+   * 窓より早ければ何もしない（ふつうの攻撃・回復として効くだけ）
+   */
+  const tryParry = useCallback(
+    (at: number) => {
+      const s = stateRef.current;
+      const myself = s.players?.[room.myId];
+      if (!myself?.alive || incomingRef.current.size === 0) return;
+      const w = parryWindows(s.meta.diff);
+      let changed = false;
+      for (const inc of [...incomingRef.current.values()]) {
+        if (inc.result === "just") continue;
+        const r = judgeParry(at, inc.resolveAt, w);
+        if (r === "early") continue;
+        if (r === "guard") {
+          if (inc.result) continue;
+          inc.result = "guard";
+          statsDelta.current.defended++;
+          guardReadyFeel(playerCardEl(room.myId));
+          changed = true;
+          continue;
+        }
+        // ジャスト: その場で決着。0ダメージ＋攻撃してきた敵へはんげき
+        if (!inc.result) statsDelta.current.defended++;
+        inc.result = "just";
+        incomingRef.current.delete(inc.id);
+        lungedRef.current.add(inc.id); // はじき返したので、この画面では飛びかかりを出さない
+        changed = true;
+        takeParried(inc);
+      }
+      if (changed) {
+        syncCues();
+        forceUpdate();
+      }
+    },
+    [room, syncCues, takeParried, forceUpdate]
+  );
+
+  // 着弾の処理（被ダメ適用は各自）と、敵の飛びかかり。輪と合わせるため細かい刻みで見る
   useEffect(() => {
     const iv = setInterval(() => {
       const now = Date.now();
       const s = stateRef.current;
-      const myself = s.players?.[room.myId];
+      const w = parryWindows(s.meta.diff);
       let changed = false;
-      for (const card of [...defenseCardsRef.current]) {
-        const ev = (s.events ?? {})[card.id] as TelegraphEvent | undefined;
+      for (const inc of [...incomingRef.current.values()]) {
+        const ev = (s.events ?? {})[inc.id] as TelegraphEvent | undefined;
         const attacker = ev ? (s.enemies ?? {})[String(ev.enemyIdx)] : undefined;
-        // 予告した敵が倒れた／ウェーブが進んで予告が消えた → 攻撃は来ない。カードも下げる
+        // 予告した敵が倒れた／ウェーブが進んで予告が消えた → 攻撃は来ない
         if (!ev || !attacker?.alive) {
-          defenseCardsRef.current = defenseCardsRef.current.filter((c) => c.id !== card.id);
+          incomingRef.current.delete(inc.id);
           changed = true;
           continue;
         }
-        if (now < card.resolveAt) continue;
-        defenseCardsRef.current = defenseCardsRef.current.filter((c) => c.id !== card.id);
+        // ガードは着弾の瞬間に受ける。何もしなければ、遅れたジャストを待ってから当たる
+        const hitAt = inc.result === "guard" ? inc.resolveAt : inc.resolveAt + lateGrace(w);
+        if (now < hitAt) continue;
+        incomingRef.current.delete(inc.id);
         changed = true;
-        if (!myself?.alive) continue;
-        const baseDmg = ev?.dmg ?? 10;
-        const mult = Room.takenMult(myself) * (card.defended ? 0.5 : 1);
-        const dmg = Math.max(1, Math.round(baseDmg * mult));
-        fireAndForget("被ダメージ適用", room.damageSelf(dmg));
-        impactFeel(playerCardEl(room.myId), card.defended);
-        if (!card.defended) doShake();
-        addFloat(
-          card.defended ? `🛡️-${dmg}` : `-${dmg}`,
-          card.defended ? "float-guard" : "float-hurt",
-          "self"
-        );
+        takeHit(inc, inc.result);
       }
-      // 敵の飛びかかり（自分が標的でなくても見える）。予告が自分の時計で満了した瞬間に1回だけ
+      // 敵の飛びかかり（自分が標的でなくても見える）。着弾の瞬間に相手へ届くように少し先に出す
       for (const [id, ev] of Object.entries(s.events ?? {})) {
         if (ev.type !== "telegraph" || lungedRef.current.has(id)) continue;
         const t = ev as TelegraphEvent;
         const at = teleLocalRef.current[id];
-        if (at === undefined || now < at) continue;
+        if (at === undefined || now < at - LUNGE_REACH_MS) continue;
         lungedRef.current.add(id);
         if (!(s.enemies ?? {})[String(t.enemyIdx)]?.alive) continue;
         const targets = (t.targets ?? []).length > 0 ? t.targets! : allPlayers(s).filter(([, p]) => p.alive).map(([pid]) => pid);
@@ -333,12 +437,15 @@ export function Battle({ session, state, onLeave }: Props) {
             fx.sparks(centerOf(playerCardEl(pid)), "#fecaca", 10, 0.32);
             rattle(playerCardEl(pid));
           }
-        }, 170);
+        }, LUNGE_REACH_MS);
       }
-      if (changed) forceUpdate();
-    }, 200);
+      if (changed) {
+        syncCues();
+        forceUpdate();
+      }
+    }, 40);
     return () => clearInterval(iv);
-  }, [room, addFloat, doShake, forceUpdate]);
+  }, [room, takeHit, syncCues, forceUpdate]);
 
   // ---------- 気絶した仲間 → 蘇生カード ----------
   const downedMates = allPlayers(state).filter(
@@ -374,7 +481,6 @@ export function Battle({ session, state, onLeave }: Props) {
   const unisonTyping =
     unison?.active && !unison.done?.[room.myId] && unisonWordRef.current && me?.alive;
   if (!unisonTyping) {
-    cards.push(...defenseCardsRef.current);
     for (const [pid] of downedMates) {
       const w = reviveWordsRef.current.get(pid);
       if (w) cards.push({ kind: "revive", id: `revive_${pid}`, pid, word: w });
@@ -482,16 +588,6 @@ export function Battle({ session, state, onLeave }: Props) {
       const myself = s.players?.[room.myId];
       if (!myself) return;
 
-      if (card.kind === "defense") {
-        card.defended = true;
-        statsDelta.current.defended++;
-        addFloat("ガードじゅんびOK!", "float-guard", "self");
-        guardReadyFeel(playerCardEl(room.myId));
-        // ガード済みカードは攻撃が解決するまで残るので、リールを次のワードへ進めて手を止めさせない
-        setActiveCardId(nextReelId(cardsRef.current, card.id));
-        forceUpdate();
-        return;
-      }
       if (card.kind === "revive") {
         // 仲間が alive になるまでは完了済みカードを見せておき、state 更新で自然に消える。
         // 失敗したら打ち直せるよう新しいワードに差し替える
@@ -570,6 +666,8 @@ export function Battle({ session, state, onLeave }: Props) {
           }
         }
         if (word.finished) {
+          // どのワードでも、着弾の直前に打ち切れば ぼうぎょになる
+          tryParry(Date.now());
           if (unisonTyping) {
             fireAndForget("ユニゾン入力完了", room.unisonDone());
             sfx.crit();
@@ -600,7 +698,7 @@ export function Battle({ session, state, onLeave }: Props) {
       }
       forceUpdate();
     },
-    [room, activeCard, mode, targetKey, unisonTyping, completeWord, forceUpdate, addFloat, setFury]
+    [room, activeCard, mode, targetKey, unisonTyping, completeWord, tryParry, forceUpdate, addFloat, setFury]
   );
 
   // ---------- キー入力（物理キーボード） ----------
@@ -870,18 +968,6 @@ export function Battle({ session, state, onLeave }: Props) {
   // ---------- リールに乗せるワード（下のパネル・敵のそば 共通） ----------
   const reelItems = cards.map((c): ReelItem => {
     const targetEnemy = (state.enemies ?? {})[targetKey];
-    if (c.kind === "defense") {
-      const left = Math.max(0, Math.ceil((c.resolveAt - now) / 1000));
-      return {
-        id: c.id,
-        kind: "defense",
-        chip: "🛡️",
-        word: c.word,
-        label: c.defended
-          ? `🛡️ガードOK! あと${left}秒`
-          : `🛡️ぼうぎょ! のこり${left}秒`,
-      };
-    }
     if (c.kind === "revive") {
       return {
         id: c.id,
@@ -919,11 +1005,7 @@ export function Battle({ session, state, onLeave }: Props) {
   const activeItem = reelItems.find((it) => it.id === activeCard?.id) ?? null;
   let laneAnchor: LaneAnchor | null = null;
   let laneTone = "attack";
-  if (activeCard?.kind === "defense") {
-    const ev = (state.events ?? {})[activeCard.id] as TelegraphEvent | undefined;
-    if (ev) laneAnchor = { selector: `.enemy-card[data-ekey="${ev.enemyIdx}"]`, side: "up" };
-    laneTone = "defense";
-  } else if (activeCard?.kind === "revive") {
+  if (activeCard?.kind === "revive") {
     laneAnchor = { selector: `.player-card[data-pid="${activeCard.pid}"]`, side: "down" };
     laneTone = "revive";
   } else if (mode === "heal") {
@@ -946,6 +1028,12 @@ export function Battle({ session, state, onLeave }: Props) {
     <div
       className={`screen battle-screen ${shake ? "shake" : ""}`}
       style={{ background: stage.bg }}
+      // 自分に向かっている攻撃の着弾時刻（自分の時計・ms）。撮影ツールや段階2の演出が、輪と同じ時刻を外から読めるように
+      data-parry-at={[...incomingRef.current.values()]
+        .filter((i) => i.result !== "just")
+        .map((i) => `${i.resolveAt}${i.result === "guard" ? "g" : ""}`)
+        .join(",")}
+      data-parry-window={`${parryWindows(state.meta.diff).guard},${parryWindows(state.meta.diff).just}`}
     >
       {/* ---- トップバー ---- */}
       <div className="battle-top">

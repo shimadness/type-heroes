@@ -32,7 +32,15 @@ import { PixelIcon, Px } from "../ui/PixelIcon";
 import { trackTutorialStep } from "../analytics";
 import { bgm } from "../bgm";
 import { centerOf, fx, lunge } from "../ui/fx";
-import { guardReadyFeel, impactFeel, strikeFeel, unisonFeel } from "../ui/feel";
+import {
+  guardFeel,
+  guardReadyFeel,
+  hurtFeel,
+  parryFeel,
+  strikeFeel,
+  unisonFeel,
+} from "../ui/feel";
+import { judgeParry, lateGrace, parryTakenMult, parryWindows, type ParryResult } from "../game/parry";
 import { SoundToggle } from "../ui/SoundToggle";
 
 // 演出の発射元・着弾先（本編と同じく DOM から位置を拾う）
@@ -66,10 +74,20 @@ const STEPS: { id: StepId; label: string }[] = [
 
 const MAX_HP = 100;
 
+// ぼうぎょのステップ: 本編の「ふつう」と同じ窓・同じ予告の長さで練習する
+const TUT_DIFF = "normal" as const;
+const TUT_WIN = parryWindows(TUT_DIFF);
+const TUT_LEAD = DIFF_TUNING[TUT_DIFF].defenseTime;
+const TUT_TRIES = 3; // この回数ためしたら、できなくても先へ進む
+// 最後の1文字を「ためて」待てるよう、短いワードで練習する
+const GUARD_WORDS: [GenreId, string][] = [
+  ["animal", "いぬ"], ["nature", "うみ"], ["food", "もち"], ["animal", "とり"], ["nature", "そら"], ["food", "のり"],
+];
+
 interface Card {
   id: string;
   genre?: GenreId;
-  kind: "genre" | "defense" | "revive" | "unison";
+  kind: "genre" | "revive" | "unison";
   word: TypingWord;
 }
 
@@ -93,8 +111,11 @@ export function Tutorial({ onExit }: Props) {
   const allyAliveRef = useRef(true);
   const modeRef = useRef<"attack" | "heal">("attack");
   const gaugeRef = useRef(0);
-  const telegraphRef = useRef<{ at: number; until: number; dmg: number } | null>(null);
-  const defendedRef = useRef(false);
+  // 敵の攻撃予告。until = 着弾。result = 打ち切ったときの判定（guard は構えて着弾待ち）
+  const telegraphRef = useRef<{ at: number; until: number; dmg: number; result: ParryResult | null; lunged: boolean } | null>(null);
+  const triesRef = useRef(0);
+  const guardWordRef = useRef(0);
+  const nextAttackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashRef = useRef<{ text: string; cls: string } | null>(null);
   const okRef = useRef(false); // ステップ達成後の小休止フラグ
   const hitRef = useRef(0);
@@ -108,6 +129,8 @@ export function Tutorial({ onExit }: Props) {
   useEffect(() => () => {
     bgm.stop();
     fx.setAims([]);
+    fx.setParryCues([], () => null);
+    if (nextAttackRef.current) clearTimeout(nextAttackRef.current);
   }, []);
 
   const enemyKind =
@@ -126,13 +149,38 @@ export function Tutorial({ onExit }: Props) {
     [rerender]
   );
 
+  // ---------- ぼうぎょ: 攻撃予告を出す（本編と同じ照準線と、ワードの周りの輪）----------
+  const syncTutCues = useCallback(() => {
+    const t = telegraphRef.current;
+    fx.setParryCues(
+      t ? [{ id: "tut", startAt: t.at, resolveAt: t.until, windows: TUT_WIN, result: t.result }] : [],
+      () => document.querySelector(".tutorial-screen .reel-card")
+    );
+  }, []);
+  const startAttack = useCallback(() => {
+    nextAttackRef.current = null;
+    const at = Date.now();
+    telegraphRef.current = { at, until: at + TUT_LEAD, dmg: 24, result: null, lunged: false };
+    sfx.charge();
+    // 本編と同じ照準線（敵 → きみ）
+    fx.setAims([{ from: () => centerOf(enemySpriteEl()), to: () => [centerOf(cardOf("me"))], at, resolveAt: at + TUT_LEAD }]);
+    syncTutCues();
+    rerender();
+  }, [rerender, syncTutCues]);
+  const guardWord = (): Card => {
+    const [genre, kana] = GUARD_WORDS[guardWordRef.current++ % GUARD_WORDS.length];
+    return { id: cid(), kind: "genre", genre, word: new TypingWord(kana, kana) };
+  };
+
   // ---------- 各ステップのお膳立て ----------
   const setup = useCallback(
     (s: StepId) => {
       okRef.current = false;
       fx.setAims([]);
+      fx.setParryCues([], () => null);
       telegraphRef.current = null;
-      defendedRef.current = false;
+      if (nextAttackRef.current) clearTimeout(nextAttackRef.current);
+      nextAttackRef.current = null;
       modeRef.current = "attack";
       cardsRef.current = [];
 
@@ -153,16 +201,12 @@ export function Tutorial({ onExit }: Props) {
           { id: cid(), kind: "genre", genre: "it", word: new TypingWord("バグ", "ばぐ") },
         ];
       } else if (s === "defense") {
+        // ワードはふつうのこうげきのワード。予告が来ても切り替わらない
         enemyMaxRef.current = 120;
-        enemyHpRef.current = 90;
-        const at = Date.now();
-        telegraphRef.current = { at, until: at + 7000, dmg: 24 };
-        cardsRef.current = [
-          { id: cid(), kind: "defense", word: new TypingWord("ガード", "がーど") },
-        ];
-        sfx.charge();
-        // 本編と同じ照準線（敵 → きみ）
-        fx.setAims([{ from: () => centerOf(enemySpriteEl()), to: () => [centerOf(cardOf("me"))], at, resolveAt: at + 7000 }]);
+        enemyHpRef.current = 120;
+        triesRef.current = 0;
+        cardsRef.current = [guardWord()];
+        nextAttackRef.current = setTimeout(startAttack, 1200); // ヒントを読む間をおいてから
       } else if (s === "heal") {
         myHpRef.current = 38;
         cardsRef.current = [
@@ -186,7 +230,8 @@ export function Tutorial({ onExit }: Props) {
       activeIdRef.current = cardsRef.current[0]?.id ?? "";
       rerender();
     },
-    [rerender]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rerender, startAttack]
   );
 
   useEffect(() => {
@@ -212,31 +257,77 @@ export function Tutorial({ onExit }: Props) {
     [step, rerender]
   );
 
-  // ---------- 防御の時間切れ ----------
+  // ---------- ぼうぎょ: 着弾 ----------
+  /** 1回の攻撃の決着。できたら次のステップへ、できなければもう一度（TUT_TRIES 回まで） */
+  const finishAttack = useCallback(
+    (ok: boolean) => {
+      telegraphRef.current = null;
+      fx.setAims([]);
+      syncTutCues();
+      triesRef.current++;
+      if (ok || triesRef.current >= TUT_TRIES) advance(1600);
+      else nextAttackRef.current = setTimeout(startAttack, 1800);
+    },
+    [advance, startAttack, syncTutCues]
+  );
   useEffect(() => {
     if (step !== "defense") return;
     const iv = setInterval(() => {
       const t = telegraphRef.current;
       if (!t) return;
-      if (Date.now() >= t.until) {
-        telegraphRef.current = null;
-        fx.setAims([]);
-        const dmg = defendedRef.current ? Math.round(t.dmg / 2) : t.dmg;
-        myHpRef.current = Math.max(1, myHpRef.current - dmg);
+      const now = Date.now();
+      // 本編と同じく、輪がふちに重なる瞬間に飛びかかりが届くよう少し先に出す
+      if (!t.lunged && now >= t.until - 180) {
+        t.lunged = true;
         lunge(enemySpriteEl(), centerOf(cardOf("me")));
         sfx.enemyAttack();
-        impactFeel(cardOf("me"), defendedRef.current);
-        float(
-          defendedRef.current ? `🛡️-${dmg} はんげん！` : `-${dmg}`,
-          defendedRef.current ? "float-guard" : "float-hurt"
-        );
-        // 失敗しても先へ進む（もう一度やり直すより流れを止めない方がよい）
-        advance(1500);
       }
+      const hitAt = t.result === "guard" ? t.until : t.until + lateGrace(TUT_WIN);
+      if (now < hitAt) return;
+      const dmg = Math.round(t.dmg * parryTakenMult(t.result));
+      myHpRef.current = Math.max(1, myHpRef.current - dmg);
+      if (t.result === "guard") {
+        guardFeel(cardOf("me"));
+        float(`🛡️ガード -${dmg}`, "float-guard");
+      } else {
+        hurtFeel(cardOf("me"));
+        float(`-${dmg}`, "float-hurt");
+      }
+      // 失敗しても何度かやり直せる。それでもだめなら先へ進む（流れを止めない）
+      finishAttack(t.result === "guard");
       rerender();
-    }, 200);
+    }, 40);
     return () => clearInterval(iv);
-  }, [step, advance, float, rerender]);
+  }, [step, float, rerender, finishAttack]);
+
+  /** ワードを打ち切った瞬間の ぼうぎょ判定（本編の tryParry と同じルール） */
+  const tutParry = useCallback(
+    (at: number) => {
+      const t = telegraphRef.current;
+      if (!t || t.result === "just") return;
+      const r = judgeParry(at, t.until, TUT_WIN);
+      if (r === "early") {
+        // 輪が縮みはじめてからの早打ちだけ「まだ早い」と知らせる（ずっと前に打ち終わるのはふつうの攻撃）
+        if (t.until - at <= TUNING.parryRingLead) float("まだ はやい！", "float-dmg");
+        return;
+      }
+      if (r === "guard") {
+        if (t.result) return;
+        t.result = "guard";
+        guardReadyFeel(cardOf("me"));
+        syncTutCues();
+        return;
+      }
+      t.result = "just";
+      const counter = Math.round(t.dmg * TUNING.parryCounterMult);
+      enemyHpRef.current = Math.max(1, enemyHpRef.current - counter);
+      hitRef.current = Date.now();
+      parryFeel(wordCardEl(), enemySpriteEl(), cardOf("me"));
+      float(`⚡ジャスト! はんげき ${counter}`, "float-parry");
+      finishAttack(true);
+    },
+    [float, finishAttack, syncTutCues]
+  );
 
   // ---------- ワード完了時の処理 ----------
   const onWordDone = useCallback(
@@ -244,13 +335,6 @@ export function Tutorial({ onExit }: Props) {
       const kana = card.word.kana.length;
       const crit = card.word.missCount === 0;
 
-      if (card.kind === "defense") {
-        defendedRef.current = true;
-        guardReadyFeel(cardOf("me"));
-        float("ガードOK!", "float-guard");
-        rerender();
-        return;
-      }
       if (card.kind === "revive") {
         allyAliveRef.current = true;
         allyHpRef.current = Math.round(MAX_HP * TUNING.reviveHpRatio);
@@ -302,10 +386,13 @@ export function Tutorial({ onExit }: Props) {
       enemyHpRef.current = Math.max(0, enemyHpRef.current - dmg);
       hitRef.current = Date.now();
       strikeFeel(enemySpriteEl(), weak, crit);
-      float(
-        `${weak ? `弱点×${TUNING.weaknessMult}! ` : ""}${crit ? "会心! " : ""}${dmg}`,
-        weak || crit ? "float-crit" : "float-dmg"
-      );
+      // ぼうぎょの練習中は、ダメージの数字より「まだ早い／ジャスト」の合図を見せる
+      if (step !== "defense") {
+        float(
+          `${weak ? `弱点×${TUNING.weaknessMult}! ` : ""}${crit ? "会心! " : ""}${dmg}`,
+          weak || crit ? "float-crit" : "float-dmg"
+        );
+      }
 
       if (step === "attack") {
         if (enemyHpRef.current <= 0) {
@@ -319,6 +406,11 @@ export function Tutorial({ onExit }: Props) {
           ];
           activeIdRef.current = cardsRef.current[0].id;
         }
+      } else if (step === "defense") {
+        // ぼうぎょの練習中は、打ち切るたびに次の短いワードが来る（敵はたおれない）
+        enemyHpRef.current = Math.max(1, enemyHpRef.current);
+        cardsRef.current = [guardWord()];
+        activeIdRef.current = cardsRef.current[0].id;
       } else if (step === "weakness") {
         if (weak) {
           advance(1400);
@@ -333,6 +425,7 @@ export function Tutorial({ onExit }: Props) {
       }
       rerender();
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [step, advance, float, rerender]
   );
 
@@ -351,7 +444,11 @@ export function Tutorial({ onExit }: Props) {
           if (modeRef.current === "heal") fx.bolt(centerOf(wordCardEl()), centerOf(cardOf("me")), "#8be08b");
           else fx.bolt(centerOf(wordCardEl()), centerOf(enemySpriteEl()), "#9be7ff");
         }
-        if (card.word.finished) onWordDone(card);
+        if (card.word.finished) {
+          // どのワードでも、着弾の直前に打ち切れば ぼうぎょになる（本編と同じ）
+          if (step === "defense") tutParry(Date.now());
+          onWordDone(card);
+        }
       } else {
         comboRef.current = 0;
         sfx.miss();
@@ -359,7 +456,7 @@ export function Tutorial({ onExit }: Props) {
       }
       rerender();
     },
-    [step, onWordDone, rerender]
+    [step, onWordDone, tutParry, rerender]
   );
 
   // ---------- キー入力（物理キーボード） ----------
@@ -426,8 +523,10 @@ export function Tutorial({ onExit }: Props) {
       sub: `弱点ジャンルは ×${TUNING.weaknessMult}（ボスは ×${TUNING.bossWeaknessMult}）。下のチップが乗っているワード`,
     },
     defense: {
-      main: "⚠️こうげきが来る！ 赤いカードを打ち切れ",
-      sub: "間に合えば ダメージはんげん",
+      main: "輪が ワードに かさなる瞬間に 打ち切れ！",
+      sub: `少し早めなら ガード（ダメージ×${TUNING.guardTakenMult}）。ぴったりなら ジャスト（${
+        TUNING.parryTakenMult === 0 ? "ダメージ0" : `ダメージ×${TUNING.parryTakenMult}`
+      }＋はんげき）`,
     },
     heal: {
       main: TOUCH
@@ -553,6 +652,9 @@ export function Tutorial({ onExit }: Props) {
     <div
       className="screen battle-screen tutorial-screen"
       style={{ background: "linear-gradient(180deg,#0d1b2a 0%,#16324a 55%,#0a1522 100%)" }}
+      // 本編と同じく、着弾時刻を外から読めるようにしておく（撮影ツール・確認用）
+      data-parry-at={tele && tele.result !== "just" ? `${tele.until}${tele.result === "guard" ? "g" : ""}` : ""}
+      data-parry-window={`${TUT_WIN.guard},${TUT_WIN.just}`}
     >
       {/* 進行度 */}
       <div className="tutorial-top">
@@ -708,17 +810,13 @@ export function Tutorial({ onExit }: Props) {
             const weakHit = c.kind === "genre" && c.genre === weakGenre && step === "weakness";
             const g = c.genre ? genreOf(c.genre) : null;
             const label =
-              c.kind === "defense"
-                ? "🛡️ぼうぎょ!"
-                : c.kind === "revive"
+              c.kind === "revive"
                   ? "⛑️そせい: なかま"
                   : c.kind === "unison"
                     ? "✨ユニゾンアタック"
                     : `${g?.icon}${g?.label}${weakHit ? ` ⚡弱点×${TUNING.weaknessMult}` : ""}`;
             const chip =
-              c.kind === "defense"
-                ? "🛡️"
-                : c.kind === "revive"
+              c.kind === "revive"
                   ? "⛑️"
                   : c.kind === "unison"
                     ? "✨"
@@ -739,6 +837,11 @@ export function Tutorial({ onExit }: Props) {
         )}
 
         {okRef.current && <div className="tut-ok">✓ できた！</div>}
+        {step === "defense" && triesRef.current > 0 && !okRef.current && (
+          <div className="tut-nudge">
+            <Px>さいごの1文字は 輪が かさなるまで ためておこう</Px>
+          </div>
+        )}
         {activeCard && step === "heal" && !healMode && (
           <div className="tut-nudge">
             <Px>{TOUCH

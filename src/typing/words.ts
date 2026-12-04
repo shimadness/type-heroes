@@ -203,12 +203,6 @@ export const WORD_BANK: Bank = {
 
 // ---- 特殊ワード ----
 
-/** 防御ワード（短い・とっさに打つ） */
-export const DEFENSE_WORDS: WordEntry[] = [
-  w("ガード", "がーど"), w("まもれ"), w("ふせげ"), w("よけろ"),
-  w("かばう"), w("たてをかまえろ"), w("うけながせ"), w("しのげ"),
-];
-
 /** 蘇生ワード（長め・仲間を想う言葉） */
 export const REVIVE_WORDS: WordEntry[] = [
   w("なかまよたちあがれ"), w("いまたすけるぞまってろ"),
@@ -231,9 +225,6 @@ export function pickWord(genre: GenreId, diff: Difficulty): WordEntry {
   return rand(WORD_BANK[genre][diff]);
 }
 
-export function pickDefense(): WordEntry {
-  return rand(DEFENSE_WORDS);
-}
 export function pickRevive(): WordEntry {
   return rand(REVIVE_WORDS);
 }

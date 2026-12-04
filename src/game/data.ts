@@ -314,7 +314,9 @@ export interface DiffTuning {
   enemyHpMult: number;
   enemyAtkMult: number;
   atkIntervalMult: number; // 小さいほど敵の攻撃が速い
-  defenseTime: number; // 防御ワードの猶予ms
+  defenseTime: number; // 攻撃予告から着弾までのms（ワードの周りの輪が縮みきるまで）
+  guardWindow: number; // 着弾のこのms前から打ち切ればガード（パリィ参照）
+  parryWindow: number; // 着弾の ±このms で打ち切ればジャストガード
   ragePerSec: number; // ボス怒りゲージ上昇/秒
   missSelfDamage: number; // ミスタイプ1回の自傷ダメージ（0=なし、コンボが切れるだけ）
 }
@@ -323,27 +325,32 @@ export const DIFF_TUNING = {
   easy: {
     label: DIFF_LABEL.easy, color: "#4ade80",
     enemyHpMult: 0.7, enemyAtkMult: 0.7, atkIntervalMult: 1.4, defenseTime: 6000, ragePerSec: 1.2,
+    guardWindow: 1800, parryWindow: 240,
     missSelfDamage: 0,
   },
   normal: {
     label: DIFF_LABEL.normal, color: "#60a5fa",
     enemyHpMult: 1.0, enemyAtkMult: 1.0, atkIntervalMult: 1.0, defenseTime: 5000, ragePerSec: 1.8,
+    guardWindow: 1300, parryWindow: 170,
     missSelfDamage: 0,
   },
   hard: {
     label: DIFF_LABEL.hard, color: "#fb923c",
     enemyHpMult: 1.4, enemyAtkMult: 1.3, atkIntervalMult: 0.8, defenseTime: 4200, ragePerSec: 2.4,
+    guardWindow: 1000, parryWindow: 140,
     missSelfDamage: 0,
   },
   oni: {
     label: DIFF_LABEL.oni, color: "#f43f5e",
     enemyHpMult: 1.9, enemyAtkMult: 1.6, atkIntervalMult: 0.65, defenseTime: 3500, ragePerSec: 3.0,
+    guardWindow: 800, parryWindow: 120,
     missSelfDamage: 0,
   },
   // ここから上位ティア（ワードは「おに」を流用）。ミス自傷で差別化する
   nightmare: {
     label: "ないとめあ", color: "#c084fc",
     enemyHpMult: 2.4, enemyAtkMult: 1.9, atkIntervalMult: 0.55, defenseTime: 3000, ragePerSec: 3.6,
+    guardWindow: 650, parryWindow: 100,
     missSelfDamage: 2,
   },
 } satisfies Record<string, DiffTuning>;
@@ -398,6 +405,11 @@ export const TUNING = {
   stageHealRatio: 0.3, // ステージクリア／サバイバルのボス撃破後の回復（maxHp比）
   buffMult: 1.2,
   buffDuration: 8000,
+  // ---- ぼうぎょ（パリィ）: 着弾の直前にどれかのワードを打ち切ると防げる。窓の幅は DIFF_TUNING ----
+  guardTakenMult: 0.5, // ガード（着弾の guardWindow 前〜）の被ダメ倍率
+  parryTakenMult: 0, // ジャストガード（着弾 ±parryWindow）の被ダメ倍率
+  parryCounterMult: 1.2, // ジャストのはんげき = 敵の攻撃力 × これ（はじき返した敵へ）
+  parryRingLead: 2200, // ワードの周りの輪が縮みはじめるのは着弾のこのms前から（それまでは大きいまま待つ）
 };
 
 // ============================================================

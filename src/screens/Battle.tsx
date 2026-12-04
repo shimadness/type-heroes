@@ -315,7 +315,9 @@ export function Battle({ session, state, onLeave }: Props) {
     (inc: Incoming, result: ParryResult | null) => {
       const myself = stateRef.current.players?.[room.myId];
       if (!myself?.alive) return;
-      const dmg = Math.round(inc.dmg * Room.takenMult(myself) * parryTakenMult(result));
+      // 受けたら最低1は減る（今までと同じ）。倍率 0 のときだけ無傷
+      const mult = Room.takenMult(myself) * parryTakenMult(result);
+      const dmg = mult > 0 ? Math.max(1, Math.round(inc.dmg * mult)) : 0;
       if (dmg > 0) fireAndForget("被ダメージ適用", room.damageSelf(dmg));
       const me = playerCardEl(room.myId);
       if (result === "guard") {
